@@ -31,6 +31,7 @@ describe("dates", () => {
     expect(parseDuration("12h")).toBe(12 * 3_600_000);
     expect(parseDuration("2w")).toBe(14 * 86_400_000);
     expect(() => parseDuration("5 days")).toThrow(/not a duration/);
+    expect(() => parseDuration("999999999999999999999w")).toThrow(/supported range/);
     expect(formatDuration(parseDuration("7d"))).toBe("7d");
     expect(formatDuration(parseDuration("36h"))).toBe("36h");
   });
@@ -49,6 +50,10 @@ describe("dates", () => {
     expect(parseInstant("2026-12-04").toISOString()).toBe("2026-12-04T00:00:00.000Z");
     expect(parseInstant("2026-12-04T09:30:00+05:30").toISOString()).toBe("2026-12-04T04:00:00.000Z");
     expect(() => parseInstant("soon")).toThrow(/not a date/);
+    expect(() => parseInstant("2026-02-30")).toThrow(/not a date/);
+    expect(() => parseInstant("2026-02-30T09:30:00Z")).toThrow(/not a date/);
+    expect(() => parseInstant("12/04/2026")).toThrow(/not a date/);
+    expect(parseInstant("2024-02-29T09:30:00Z").toISOString()).toBe("2024-02-29T09:30:00.000Z");
   });
 
   it("says when something is due", () => {

@@ -47,9 +47,11 @@ export function parseDuration(text: string): number {
   }
   const amount = Number(match[1]);
   const unit = match[2];
-  if (unit === "h") return amount * HOUR_MS;
-  if (unit === "w") return amount * 7 * DAY_MS;
-  return amount * DAY_MS;
+  const milliseconds = amount * (unit === "h" ? HOUR_MS : unit === "w" ? 7 * DAY_MS : DAY_MS);
+  if (!Number.isSafeInteger(milliseconds)) {
+    throw new Error(`"${text}" is a duration outside the supported range.`);
+  }
+  return milliseconds;
 }
 
 export function formatDuration(ms: number): string {
@@ -83,6 +85,11 @@ export function whenText(due: string, today: string): string {
 
 /** A date (midnight UTC) or an ISO datetime, as an instant. */
 export function parseInstant(value: string): Date {
+  // Date accepts overflow days (e.g. February 30) by silently rolling into March.
+  const day = value.slice(0, 10);
+  if (!isValidDate(day) || (value.length !== 10 && !/^\d{4}-\d{2}-\d{2}T/.test(value))) {
+    throw new Error(`"${value}" is not a date or an ISO datetime.`);
+  }
   const parsed = DATE_PATTERN.test(value) ? new Date(`${value}T00:00:00Z`) : new Date(value);
   if (Number.isNaN(parsed.getTime())) throw new Error(`"${value}" is not a date or an ISO datetime.`);
   return parsed;
