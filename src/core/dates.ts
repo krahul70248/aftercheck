@@ -81,11 +81,18 @@ export function whenText(due: string, today: string): string {
   return `due in ${days} days`;
 }
 
+/** A calendar date or an ISO datetime with an explicit timezone. */
+export function isValidInstant(value: string): boolean {
+  if (DATE_PATTERN.test(value)) return isValidDate(value);
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/.test(value)
+    && isValidDate(value.slice(0, 10))
+    && !Number.isNaN(Date.parse(value));
+}
+
 /** A date (midnight UTC) or an ISO datetime, as an instant. */
 export function parseInstant(value: string): Date {
-  const parsed = DATE_PATTERN.test(value) ? new Date(`${value}T00:00:00Z`) : new Date(value);
-  if (Number.isNaN(parsed.getTime())) throw new Error(`"${value}" is not a date or an ISO datetime.`);
-  return parsed;
+  if (!isValidInstant(value)) throw new Error(`"${value}" is not a date or an ISO datetime with a timezone.`);
+  return DATE_PATTERN.test(value) ? new Date(`${value}T00:00:00Z`) : new Date(value);
 }
 
 /** The end of a calendar day (the next midnight, UTC). */

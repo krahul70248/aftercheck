@@ -51,6 +51,12 @@ describe("dates", () => {
     expect(() => parseInstant("soon")).toThrow(/not a date/);
   });
 
+  it.each(["2026-02-30", "2026-02-30T09:30:00Z", "2026-12-04T09:30:00", "December 4, 2026"])(
+    "rejects invalid or timezone-ambiguous instants: %s", (input) => {
+      expect(() => parseInstant(input)).toThrow(/not a date/);
+    },
+  );
+
   it("says when something is due", () => {
     expect(whenText("2026-12-06", "2026-12-06")).toBe("due today");
     expect(whenText("2026-12-05", "2026-12-06")).toBe("1 day overdue");

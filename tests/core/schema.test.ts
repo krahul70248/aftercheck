@@ -57,6 +57,15 @@ describe("follow-up schema", () => {
     expect(result.followup?.change).toEqual({ summary: "s" });
   });
 
+  it.each(["2026-02-30T09:30:00Z", "2026-12-04T09:30:00"])(
+    "rejects invalid or ambiguous shipped timestamps: %s", (shipped) => {
+      const text = `title: t\ndue: 2026-12-08\nexpect: e\nchange: { shipped: "${shipped}" }\n`;
+      expect(parseFollowup(text, "/x/2026-12-06-a.yml").problems).toEqual([
+        expect.stringMatching(/^change\.shipped:/),
+      ]);
+    },
+  );
+
   it("reports YAML syntax errors", () => {
     expect(parseFollowup("title: [unclosed\n", "/x/2026-12-06-a.yml").problems[0]).toMatch(/^YAML:/);
   });

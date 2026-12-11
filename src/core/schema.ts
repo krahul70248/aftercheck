@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { checkSchema } from "../sources/index.js";
-import { isValidDate } from "./dates.js";
+import { isValidDate, isValidInstant } from "./dates.js";
 
 export const dateSchema = z
   .string()
@@ -9,8 +9,8 @@ export const dateSchema = z
 
 const instantSchema = z
   .string()
-  .refine((value) => isValidDate(value) || (/^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value))), {
-    message: "Use a date (2026-12-04) or an ISO datetime (2026-12-04T09:30:00Z)",
+  .refine(isValidInstant, {
+    message: "Use a date (2026-12-04) or an ISO datetime with a timezone (2026-12-04T09:30:00Z)",
   })
   .meta({ examples: ["2026-12-04", "2026-12-04T09:30:00Z"] });
 
