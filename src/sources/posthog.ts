@@ -107,6 +107,9 @@ async function funnel(api: PosthogApi, check: PosthogCheck, range: TimeRange): P
   // With a breakdown, results is one list of steps per group: add the groups up.
   const results = parsed.data.results;
   const groups = results.every((group) => Array.isArray(group)) ? z.array(z.array(stepSchema)).parse(results) : [z.array(stepSchema).parse(results)];
+  if (groups.some((steps) => steps.length !== (check.funnel?.length ?? 0))) {
+    throw new SourceError("PostHog returned incomplete funnel steps; retry the check.");
+  }
   const entered = groups.reduce((sum, steps) => sum + (steps[0]?.count ?? 0), 0);
   const converted = groups.reduce((sum, steps) => sum + (steps[steps.length - 1]?.count ?? 0), 0);
   return { entered, converted, rate: entered > 0 ? converted / entered : 0 };

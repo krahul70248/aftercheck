@@ -64,6 +64,25 @@ describe("posthog source", () => {
     expect(result.values).toMatchObject({ after: 0.45, after_entered: 1200, after_converted: 540 });
   });
 
+  it("rejects truncated funnel steps instead of reporting 100% conversion", async () => {
+    const fake = fixtureFetch([{ method: "POST", url: QUERY_URL, body: { results: [{ count: 100 }] } }]);
+    await expect(posthogSource.execute({ source: "posthog", funnel: ["a", "b"] }, sourceContext(fake.fetch, ENV)))
+      .rejects.toThrow(/incomplete funnel/i);
+  });
+
+  it("rejects a truncated breakdown group even when another group is complete", async () => {
+    const fake = fixtureFetch([{ method: "POST", url: QUERY_URL,
+      body: { results: [[{ count: 100 }, { count: 10 }], [{ count: 50 }]] } }]);
+    await expect(posthogSource.execute({ source: "posthog", funnel: ["a", "b"] }, sourceContext(fake.fetch, ENV)))
+      .rejects.toThrow(/incomplete funnel/i);
+  });
+
+  it("preserves empty funnel results as zero conversions", async () => {
+    const fake = fixtureFetch([{ method: "POST", url: QUERY_URL, body: { results: [] } }]);
+    const result = await posthogSource.execute({ source: "posthog", funnel: ["a", "b"] }, sourceContext(fake.fetch, ENV));
+    expect(result.values).toMatchObject({ after: 0, after_entered: 0, after_converted: 0 });
+  });
+
   it("compares a trend's daily average", async () => {
     const fake = fixtureFetch([
       { method: "POST", url: QUERY_URL, when: isAfter, fixture: "posthog/trend-after.json" },
