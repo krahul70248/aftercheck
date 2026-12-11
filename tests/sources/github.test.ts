@@ -100,6 +100,49 @@ describe("github source", () => {
     expect(evaluatePass(rule, { ...calm, new_issues_per_day: 2 })).toBe(false);
   });
 
+  it("rejects incomplete CI counts beyond the page budget", async () => {
+    const fake = fixtureFetch([
+      { url: `${API}/repos/example/app/actions/runs`, when: (r) => query(r, "created") === AFTER,
+        body: { total_count: 501, workflow_runs: Array.from({ length: 100 }, () => ({ conclusion: "success" })) } },
+      ...routes(),
+    ]);
+    await expect(githubSource.execute({ source: "github" }, sourceContext(fake.fetch, ENV)))
+      .rejects.toThrow(/CI.*incomplete/i);
+  });
+
+  it("rejects an incomplete issue search rather than counting a partial result", async () => {
+    const fake = fixtureFetch([
+      { url: `${API}/search/issues`, body: { total_count: 0, incomplete_results: true } },
+      ...routes(),
+    ]);
+    await expect(githubSource.execute({ source: "github" }, sourceContext(fake.fetch, ENV)))
+      .rejects.toThrow(/issue search.*incomplete/i);
+  });
+
+  it("rejects incomplete commit history when an additional page exists", async () => {
+    const commit = { sha: "a", commit: { message: "Normal commit" } };
+    const fake = fixtureFetch([
+      { url: `${API}/repos/example/app/commits`, when: (r) => Number(query(r, "page")) <= 3,
+        body: Array.from({ length: 100 }, () => commit) },
+      { url: `${API}/repos/example/app/commits`, body: [{ ...commit, commit: { message: 'Revert "change"' } }] },
+      ...routes(),
+    ]);
+    await expect(githubSource.execute({ source: "github" }, sourceContext(fake.fetch, ENV)))
+      .rejects.toThrow(/commit history.*incomplete/i);
+  });
+
+  it("accepts exactly 300 commits when a final probe is empty", async () => {
+    const fake = fixtureFetch([
+      { url: `${API}/repos/example/app/commits`, when: (r) => Number(query(r, "page")) <= 3,
+        body: Array.from({ length: 100 }, () => ({ sha: "a", commit: { message: "Normal commit" } })) },
+      { url: `${API}/repos/example/app/commits`, body: [] },
+      ...routes(),
+    ]);
+    const result = await githubSource.execute({ source: "github" }, sourceContext(fake.fetch, ENV));
+    expect(result.values.reverts).toBe(0);
+    expect(fake.requests.filter((r) => r.url.pathname.endsWith("/commits"))).toHaveLength(4);
+  });
+
   it("needs a repo", async () => {
     await expect(githubSource.execute({ source: "github" }, sourceContext(fixtureFetch([]).fetch, {}))).rejects.toThrow(
       "Set repo: owner/name in the check, or the GITHUB_REPOSITORY variable.",

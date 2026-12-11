@@ -39,7 +39,7 @@ const runsSchema = z.looseObject({
     }),
   ),
 });
-const searchSchema = z.looseObject({ total_count: z.number() });
+const searchSchema = z.looseObject({ total_count: z.number(), incomplete_results: z.boolean().optional() });
 const commitsSchema = z.array(
   z.looseObject({
     sha: z.string(),
@@ -92,6 +92,7 @@ async function ci(api: GitHubApi, check: GithubCheck, branch: string, window: Ti
   const route = check.workflow
     ? `/repos/${api.repo}/actions/workflows/${encodeURIComponent(check.workflow)}/runs`
     : `/repos/${api.repo}/actions/runs`;
+  let seen = 0;
   let finished = 0;
   let failures = 0;
   const failed: Link[] = [];
@@ -99,6 +100,7 @@ async function ci(api: GitHubApi, check: GithubCheck, branch: string, window: Ti
     const body = runsSchema.parse(
       await get(api, route, { branch, status: "completed", created: range(window), per_page: "100", page: String(page) }),
     );
+    seen += body.workflow_runs.length;
     for (const run of body.workflow_runs) {
       if (run.conclusion === "success") finished += 1;
       if (run.conclusion && FAILED.has(run.conclusion)) {
@@ -107,7 +109,10 @@ async function ci(api: GitHubApi, check: GithubCheck, branch: string, window: Ti
         if (run.html_url) failed.push({ title: `CI failed: ${run.name ?? "workflow"} (${run.created_at?.slice(0, 10) ?? ""})`, url: run.html_url });
       }
     }
-    if (page * 100 >= body.total_count || body.workflow_runs.length === 0) break;
+    if (seen >= body.total_count) break;
+    if (page === MAX_PAGES || body.workflow_runs.length === 0) {
+      throw new SourceError("GitHub CI results are incomplete; narrow the check window or choose one workflow.");
+    }
   }
   return { runs: finished, failures, rate: finished > 0 ? failures / finished : 0, failed };
 }
@@ -116,12 +121,15 @@ async function newIssues(api: GitHubApi, check: GithubCheck, window: TimeRange):
   // Feature requests and good-first issues aren't problems; bug reports are.
   const labels = (check.labels ?? ["bug"]).map((label) => `label:"${label.replace(/"/g, "")}"`);
   const q = [`repo:${api.repo}`, "is:issue", `created:${range(window)}`, ...labels].join(" ");
-  return searchSchema.parse(await get(api, "/search/issues", { q, per_page: "1" })).total_count;
+  const result = searchSchema.parse(await get(api, "/search/issues", { q, per_page: "1" }));
+  if (result.incomplete_results) throw new SourceError("GitHub issue search returned incomplete results; retry the check.");
+  return result.total_count;
 }
 
 async function reverts(api: GitHubApi, branch: string, window: TimeRange): Promise<Link[]> {
   const found: Link[] = [];
-  for (let page = 1; page <= 3; page += 1) {
+  // Probe one extra page to distinguish exactly 300 commits from truncated history.
+  for (let page = 1; page <= 4; page += 1) {
     const commits = commitsSchema.parse(
       await get(api, `/repos/${api.repo}/commits`, {
         sha: branch,
@@ -131,6 +139,9 @@ async function reverts(api: GitHubApi, branch: string, window: TimeRange): Promi
         page: String(page),
       }),
     );
+    if (page === 4 && commits.length > 0) {
+      throw new SourceError("GitHub commit history is incomplete; narrow the check window.");
+    }
     for (const commit of commits) {
       if (REVERT.test(commit.commit.message)) {
         found.push({ title: `Revert: ${commit.commit.message.split("\n")[0] ?? commit.sha}`, url: commit.html_url ?? "" });
