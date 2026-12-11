@@ -63,9 +63,17 @@ export async function requestJson(url: string, request: JsonRequest, options: Ht
     const reason = error instanceof Error ? error.message : String(error);
     throw new HttpError(redact(`${options.service} could not be reached (${where}): ${reason}`, options.secrets), 0);
   }
-  const text = await response.text();
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new HttpError(redact(`${options.service} could not read the response (${where}): ${reason}`, options.secrets), response.status);
+  }
   if (!response.ok) {
-    const snippet = text.length > SNIPPET_LENGTH ? `${text.slice(0, SNIPPET_LENGTH)}…` : text;
+    // Redact before truncating: a cut through a secret would evade exact matching.
+    const safeText = redact(text, options.secrets);
+    const snippet = safeText.length > SNIPPET_LENGTH ? `${safeText.slice(0, SNIPPET_LENGTH)}…` : safeText;
     const message = `${options.service} answered ${response.status} for ${where}.${hintFor(response.status)}${snippet ? ` Response: ${snippet}` : ""}`;
     throw new HttpError(redact(message, options.secrets), response.status);
   }
