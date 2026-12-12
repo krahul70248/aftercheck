@@ -108,3 +108,66 @@ describe("github source", () => {
     expect(githubSource.schema.safeParse(githubSource.example).success).toBe(true);
   });
 });
+
+const fullCommits = (page: number): { sha: string; commit: { message: string } }[] =>
+  Array.from({ length: 100 }, (_, i) => ({ sha: (page * 100 + i).toString(16).padStart(40, "0"), commit: { message: "normal change" } }));
+const execute = (fake: ReturnType<typeof fixtureFetch>): ReturnType<typeof githubSource.execute> =>
+  githubSource.execute({ source: "github" }, sourceContext(fake.fetch, ENV));
+
+describe("github completeness checks", () => {
+  const runPath = `${API}/repos/example/app/actions/runs`;
+  const commitPath = `${API}/repos/example/app/commits`;
+  const issuePath = `${API}/search/issues`;
+  const fullRuns = Array.from({ length: 100 }, () => ({ conclusion: "success" }));
+
+
+  it("does not report a CI result from a window larger than the page budget", async () => {
+    const fake = fixtureFetch([
+      { url: runPath, when: (r) => query(r, "created") === AFTER, body: { total_count: 501, workflow_runs: fullRuns } },
+      ...routes(),
+    ]);
+    await expect(execute(fake)).rejects.toThrow("too many CI runs");
+  });
+
+  it("rejects an unexpectedly incomplete CI page rather than counting it as complete", async () => {
+    const fake = fixtureFetch([
+      { url: runPath, when: (r) => query(r, "created") === AFTER && query(r, "page") === "1", body: { total_count: 101, workflow_runs: fullRuns } },
+      { url: runPath, when: (r) => query(r, "created") === AFTER && query(r, "page") === "2", body: { total_count: 101, workflow_runs: [] } },
+      ...routes(),
+    ]);
+    await expect(execute(fake)).rejects.toThrow("incomplete CI");
+  });
+
+  it("accepts the exact CI page limit when every run is present", async () => {
+    const fake = fixtureFetch([
+      { url: runPath, when: (r) => query(r, "created") === AFTER, body: { total_count: 500, workflow_runs: fullRuns } },
+      ...routes(),
+    ]);
+    expect((await execute(fake)).values.ci_runs).toBe(500);
+  });
+
+  it("does not turn an incomplete issue search into a low bug count", async () => {
+    const fake = fixtureFetch([
+      { url: issuePath, when: (r) => query(r, "q").includes(AFTER), body: { total_count: 0, incomplete_results: true } },
+      ...routes(),
+    ]);
+    await expect(execute(fake)).rejects.toThrow("incomplete issue search");
+  });
+
+  it("checks whether a full commit page actually ended the result", async () => {
+    const pages = [1, 2, 3].map((page) => ({
+      url: commitPath, when: (r: RecordedRequest) => query(r, "page") === String(page), body: fullCommits(page),
+    }));
+    const overflow = fixtureFetch([
+      ...pages,
+      { url: commitPath, when: (r) => query(r, "page") === "4", body: [{ sha: "z", commit: { message: 'Revert "feature"' } }] },
+      ...routes(),
+    ]);
+    await expect(execute(overflow)).rejects.toThrow("too many commits");
+    const exact = fixtureFetch([
+      ...pages, { url: commitPath, when: (r) => query(r, "page") === "4", body: [] }, ...routes(),
+    ]);
+    expect((await execute(exact)).values.reverts).toBe(0);
+    expect(exact.requests.filter((request) => request.url.pathname.endsWith("/commits"))).toHaveLength(4);
+  });
+});
