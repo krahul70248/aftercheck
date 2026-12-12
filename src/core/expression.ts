@@ -59,7 +59,7 @@ function tokenize(source: string): Token[] {
     }
     const numberMatch = /^(\d+(\.\d+)?|\.\d+)(%?)/.exec(source.slice(index));
     if (numberMatch) {
-      const raw = Number(numberMatch[1]);
+      const raw = finite(Number(numberMatch[1]), "numeric literal");
       tokens.push({ kind: "number", value: numberMatch[3] === "%" ? raw / 100 : raw });
       index += numberMatch[0].length;
       continue;
@@ -67,7 +67,7 @@ function tokenize(source: string): Token[] {
     const identMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(source.slice(index));
     if (identMatch) {
       const word = identMatch[0];
-      const operator = WORD_OPERATORS[word];
+      const operator = Object.hasOwn(WORD_OPERATORS, word) ? WORD_OPERATORS[word] : undefined;
       tokens.push(operator ? { kind: "op", value: operator } : { kind: "ident", value: word });
       index += word.length;
       continue;
@@ -269,6 +269,11 @@ export function variablesIn(node: ExprNode): string[] {
   return [...names];
 }
 
+function finite(value: number, context: string): number {
+  if (!Number.isFinite(value)) throw new ExpressionError("Non-finite number in " + context);
+  return value;
+}
+
 function asNumber(value: Value, context: string): number {
   if (typeof value !== "number") throw new ExpressionError(`${context} needs a number, not true/false`);
   return value;
@@ -285,19 +290,19 @@ function evaluateNode(node: ExprNode, vars: Readonly<Record<string, number>>): V
     case "boolean":
       return node.value;
     case "variable": {
-      const value = vars[node.name];
+      const value = Object.hasOwn(vars, node.name) ? vars[node.name] : undefined;
       if (value === undefined) {
         const known = Object.keys(vars).toSorted().join(", ") || "none";
         throw new ExpressionError(`Unknown value "${node.name}". Available: ${known}`);
       }
-      return value;
+      return finite(value, node.name);
     }
     case "unary": {
       const operand = evaluateNode(node.operand, vars);
       return node.op === "-" ? -asNumber(operand, "-") : !asBoolean(operand, "not");
     }
     case "call": {
-      const fn = FUNCTIONS[node.name];
+      const fn = Object.hasOwn(FUNCTIONS, node.name) ? FUNCTIONS[node.name] : undefined;
       if (!fn) throw new ExpressionError(`Unknown function "${node.name}". Available: abs, min, max`);
       return fn(node.args.map((arg) => asNumber(evaluateNode(arg, vars), `${node.name}()`)));
     }
@@ -333,14 +338,14 @@ function evaluateBinary(
   const b = asNumber(right, op);
   switch (op) {
     case "+":
-      return a + b;
+      return finite(a + b, "+");
     case "-":
-      return a - b;
+      return finite(a - b, "-");
     case "*":
-      return a * b;
+      return finite(a * b, "*");
     case "/":
       if (b === 0) throw new ExpressionError("Division by zero (is a baseline 0?)");
-      return a / b;
+      return finite(a / b, "/");
     case "<":
       return a < b;
     case "<=":

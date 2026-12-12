@@ -60,6 +60,24 @@ describe("pass expressions", () => {
     expect(variablesIn(parseExpression("after >= baseline * 0.95 and abs(change) < 1"))).toEqual(["after", "baseline", "change"]);
   });
 
+  it("recognizes own metric names that match Object.prototype properties", () => {
+    expect(evaluatePass("constructor == 1 and toString == 2", { constructor: 1, toString: 2 })).toBe(true);
+    expect(() => evaluatePass("constructor > 0", {})).toThrow(/Unknown value "constructor"/);
+    expect(() => evaluatePass("toString() == 1", {})).toThrow(/Unknown function "toString"/);
+    const inherited = Object.create({ metric: 42 }) as Record<string, number>;
+    expect(() => evaluatePass("metric > 0", inherited)).toThrow(/Unknown value "metric"/);
+  });
+
+  it.each([NaN, Infinity, -Infinity])("rejects non-finite metric %s", (value) => {
+    expect(() => evaluatePass("value != value", { value })).toThrow(ExpressionError);
+  });
+
+  it("rejects numeric overflow before marking a check as passed", () => {
+    expect(() => evaluatePass("value * value > 0", { value: 1e308 })).toThrow(ExpressionError);
+    expect(() => evaluatePass("value / tiny > 0", { value: 1e308, tiny: 1e-308 })).toThrow(ExpressionError);
+    expect(() => evaluatePass("9".repeat(400) + " > 0", {})).toThrow(ExpressionError);
+  });
+
   it("never evaluates JavaScript", () => {
     expect(() => evaluatePass("process.exit(1)", {})).toThrow(ExpressionError);
     expect(() => evaluatePass("constructor.constructor('x')()", {})).toThrow(ExpressionError);
