@@ -9,6 +9,7 @@ import {
   renderFollowup,
   resolveStore,
   slugify,
+  writeNewFollowup,
 } from "../../src/core/store.js";
 import type { LoadedFollowup } from "../../src/core/types.js";
 import { tempRepo } from "../helpers/temp.js";
@@ -47,6 +48,44 @@ describe("store", () => {
     expect(followups.map((item) => item.id)).toEqual(["2026-12-02-sooner", "2026-12-01-later"]);
     expect(problems).toHaveLength(1);
     expect(problems[0]?.path).toMatch(/2026-12-03-broken\.yml$/);
+  });
+
+  it("reports an impossible date prefix instead of accepting an unusable anchor", async () => {
+    const repo = await tempRepo({
+      ".aftercheck/2026-02-30-broken.yml": MINIMAL,
+      ".aftercheck/2026-02-28-valid.yml": MINIMAL,
+      ".aftercheck/2026-02-30-explicit.yml": MINIMAL + "created: 2026-02-28\n",
+    });
+    const { followups, problems } = await loadFollowups(await resolveStore({ cwd: repo }));
+    expect(dateFromId("2026-02-30-broken")).toBeUndefined();
+    expect(followups.map((item) => item.id)).toEqual(["2026-02-28-valid", "2026-02-30-explicit"]);
+    expect(problems).toHaveLength(1);
+  });
+
+  it("continues loading when another YAML path is a directory or a circular alias", async () => {
+    const repo = await tempRepo({
+      ".aftercheck/2026-12-06-valid.yml": MINIMAL,
+      ".aftercheck/2026-12-06-cycle.yml": "x: &loop [*loop]\n" + MINIMAL,
+      ".aftercheck/2026-12-06-directory.yml/readme.txt": "not a file",
+    });
+    const { followups, problems } = await loadFollowups(await resolveStore({ cwd: repo }));
+    expect(followups.map((item) => item.id)).toEqual(["2026-12-06-valid"]);
+    expect(problems).toHaveLength(2);
+  });
+
+  it("does not reuse a .yaml id and handles concurrent creation", async () => {
+    const repo = await tempRepo({ ".aftercheck/2026-12-08-example.yaml": MINIMAL });
+    const store = await resolveStore({ cwd: repo });
+    const [existing] = (await loadFollowups(store)).followups;
+    if (!existing) throw new Error("Missing fixture follow-up");
+    const data = existing.data;
+    const content = { title: "T", due: "2026-12-08", expect: "E" };
+    const results = await Promise.all([
+      writeNewFollowup(store, data, content, "example"),
+      writeNewFollowup(store, data, content, "example"),
+    ]);
+    expect(results.map((result) => result.id).toSorted()).toEqual(["2026-12-08-example-2", "2026-12-08-example-3"]);
+    expect((await loadFollowups(store)).followups).toHaveLength(3);
   });
 
   describe("findFollowup", () => {

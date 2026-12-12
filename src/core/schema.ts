@@ -63,13 +63,23 @@ export type Change = z.output<typeof changeSchema>;
  * Removes null-valued keys from objects, recursively; arrays keep their items.
  */
 export function withoutNulls(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutNulls);
-  if (typeof value !== "object" || value === null) return value;
-  return Object.fromEntries(
-    Object.entries(value)
-      .filter(([, item]) => item !== null)
-      .map(([key, item]) => [key, withoutNulls(item)]),
-  );
+  const ancestors = new Set<object>();
+  function walk(item: unknown): unknown {
+    if (typeof item !== "object" || item === null) return item;
+    if (ancestors.has(item)) throw new Error("Circular YAML alias");
+    ancestors.add(item);
+    try {
+      if (Array.isArray(item)) return item.map(walk);
+      return Object.fromEntries(
+        Object.entries(item)
+          .filter(([, child]) => child !== null)
+          .map(([key, child]) => [key, walk(child)]),
+      );
+    } finally {
+      ancestors.delete(item);
+    }
+  }
+  return walk(value);
 }
 
 function unionMessage(issue: z.core.$ZodIssueInvalidUnion): string {

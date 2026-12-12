@@ -2,7 +2,8 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Document, isMap, isScalar, parseDocument, visit } from "yaml";
 import { getNotifier } from "../notifiers/index.js";
-import { DATE_PATTERN } from "./dates.js";
+import { isValidDate } from "./dates.js";
+import { errorMessage } from "./redact.js";
 import { followupSchema, formatIssues, withoutNulls } from "./schema.js";
 import type { Followup } from "./schema.js";
 import type { LoadedFollowup } from "./types.js";
@@ -80,7 +81,7 @@ function idFromPath(file: string): string {
 /** The date at the start of an id like `2026-12-06-photos-load`. */
 export function dateFromId(id: string): string | undefined {
   const prefix = id.slice(0, 10);
-  return DATE_PATTERN.test(prefix) ? prefix : undefined;
+  return isValidDate(prefix) ? prefix : undefined;
 }
 
 export function parseFollowup(text: string, file: string): { followup?: Followup; problems: string[] } {
@@ -88,7 +89,13 @@ export function parseFollowup(text: string, file: string): { followup?: Followup
   if (doc.errors.length > 0) {
     return { problems: doc.errors.map((error) => `YAML: ${error.message.split("\n")[0] ?? error.message}`) };
   }
-  const parsed = followupSchema.safeParse(withoutNulls(doc.toJS()));
+  let value: unknown;
+  try {
+    value = withoutNulls(doc.toJS());
+  } catch (error) {
+    return { problems: [`YAML: ${errorMessage(error)}`] };
+  }
+  const parsed = followupSchema.safeParse(value);
   if (!parsed.success) return { problems: formatIssues(parsed.error) };
   const problems = parsed.data.notify
     .filter((name) => !getNotifier(name))
@@ -106,9 +113,17 @@ export async function loadFollowups(store: Store): Promise<LoadResult> {
   const problems: FileProblem[] = [];
   for (const name of names) {
     const file = path.join(store.dir, name);
-    const result = parseFollowup(await readFile(file, "utf8"), file);
-    if (result.followup) followups.push({ id: idFromPath(file), path: file, data: result.followup });
-    else problems.push({ path: file, problems: result.problems });
+    try {
+      if (!(await stat(file)).isFile()) {
+        problems.push({ path: file, problems: ["Not a regular file"] });
+        continue;
+      }
+      const result = parseFollowup(await readFile(file, "utf8"), file);
+      if (result.followup) followups.push({ id: idFromPath(file), path: file, data: result.followup });
+      else problems.push({ path: file, problems: result.problems });
+    } catch (error) {
+      problems.push({ path: file, problems: [`Could not read follow-up: ${errorMessage(error)}`] });
+    }
   }
   followups.sort((a, b) => a.data.due.localeCompare(b.data.due) || a.id.localeCompare(b.id));
   return { followups, problems };
@@ -190,13 +205,20 @@ export async function writeNewFollowup(
 ): Promise<LoadedFollowup> {
   await mkdir(store.dir, { recursive: true });
   const created = followup.created ?? followup.due;
-  let id = `${created}-${slug}`;
-  for (let attempt = 2; await exists(path.join(store.dir, `${id}.yml`)); attempt += 1) {
-    id = `${created}-${slug}-${attempt}`;
+  const base = `${created}-${slug}`;
+  for (let attempt = 1; ; attempt += 1) {
+    const id = attempt === 1 ? base : `${base}-${attempt}`;
+    const file = path.join(store.dir, `${id}.yml`);
+    // Both supported extensions share one id namespace.
+    if (await exists(path.join(store.dir, `${id}.yaml`))) continue;
+    try {
+      await writeFile(file, renderFollowup(content, id), { flag: "wx" });
+      return { id, path: file, data: followup };
+    } catch (error) {
+      // A simultaneous writer may have reserved this id after the check.
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
   }
-  const file = path.join(store.dir, `${id}.yml`);
-  await writeFile(file, renderFollowup(content, id), { flag: "wx" });
-  return { id, path: file, data: followup };
 }
 
 /**
