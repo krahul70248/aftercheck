@@ -360,6 +360,56 @@
             ],
             "additionalProperties": false,
             "description": "CI failures, new issues and reverts on GitHub since the change, against the baseline. No key needed for public repos."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "const": "npm-downloads"
+              },
+              "name": {
+                "description": "A short label for this check.",
+                "type": "string",
+                "minLength": 1
+              },
+              "window": {
+                "description": "How long after the change to measure, e.g. 5d. Default: from the change to the due date.",
+                "type": "string",
+                "pattern": "^\\d+\\s*(h|d|w)$",
+                "examples": [
+                  "5d",
+                  "7d",
+                  "2w"
+                ]
+              },
+              "baseline": {
+                "description": "How long before the change to compare with, e.g. 7d. Default: the same length as the window.",
+                "type": "string",
+                "pattern": "^\\d+\\s*(h|d|w)$",
+                "examples": [
+                  "5d",
+                  "7d",
+                  "2w"
+                ]
+              },
+              "pass": {
+                "type": "string",
+                "description": "When the check passes, using the source's values. Example: `after >= baseline - 0.01`. Supports + - * /, < <= > >= == !=, and/or/not, abs/min/max, and percentages like 18%."
+              },
+              "package": {
+                "type": "string",
+                "maxLength": 214,
+                "pattern": "^(?:@[a-zA-Z0-9][a-zA-Z0-9._-]*\\/)?[a-zA-Z0-9][a-zA-Z0-9._-]*$",
+                "description": "The public npm package to measure, including its scope if any."
+              }
+            },
+            "required": [
+              "source",
+              "package"
+            ],
+            "additionalProperties": false,
+            "description": "Public npm downloads per complete UTC day after the change, compared with the baseline."
           }
         ]
       }

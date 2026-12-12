@@ -168,7 +168,7 @@ describe("cli", () => {
     expect(sources.stdout).toContain("SENTRY_AUTH_TOKEN (required, secret)");
     expect(sources.stdout).toContain("github-issue");
     const json = JSON.parse((await runCli(["sources", "--json"], { cwd: repo })).stdout);
-    expect(json.sources.map((source: { name: string }) => source.name)).toEqual(["manual", "posthog", "sentry", "github"]);
+    expect(json.sources.map((source: { name: string }) => source.name)).toEqual(["manual", "posthog", "sentry", "github", "npm-downloads"]);
   });
 
   it("init sets up the agents it finds, keeps other settings, and is safe to re-run", async () => {

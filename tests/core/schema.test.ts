@@ -40,7 +40,7 @@ describe("follow-up schema", () => {
 
   it("names unknown sources", () => {
     const result = parseFollowup(fixture("invalid-unknown-source.yml"), "/repo/.aftercheck/2026-12-06-x.yml");
-    expect(result.problems).toEqual(["checks[0].source: Invalid discriminator value. Expected 'manual' | 'posthog' | 'sentry' | 'github'"]);
+    expect(result.problems).toEqual(["checks[0].source: Invalid discriminator value. Expected 'manual' | 'posthog' | 'sentry' | 'github' | 'npm-downloads'"]);
   });
 
   it("rejects unknown notifiers and files without a date", () => {
@@ -75,7 +75,7 @@ describe("follow-up schema", () => {
 
     it("offers the sources and notifiers as choices", () => {
       const text = JSON.stringify(followupJsonSchema());
-      for (const source of ["manual", "posthog", "sentry", "github"]) expect(text).toContain(`"const":"${source}"`);
+      for (const source of ["manual", "posthog", "sentry", "github", "npm-downloads"]) expect(text).toContain(`"const":"${source}"`);
       expect(text).toContain('"enum":["github-issue","telegram"]');
     });
 

@@ -175,7 +175,15 @@ pending, then pass.
 | `posthog` | Funnel (`funnel: [a, b, …]`) or trend (`event: x`, `math: total \| dau`) | `after`, `baseline`, `change`, `ratio`, and totals | `POSTHOG_API_KEY` (personal key, `query:read`), `POSTHOG_PROJECT_ID`, `POSTHOG_HOST` |
 | `sentry` | Issues first seen after `shipped` (and their rate vs the baseline window), and regressed ones | `new_issues`, `new_issues_per_day`, `baseline_new_issues`, `baseline_new_issues_per_day`, `regressed_issues`, `issues`, `events`, `users` | `SENTRY_AUTH_TOKEN` (`event:read`), `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL` |
 | `github` | CI failure rate, new bug reports and revert commits since the change, vs the baseline. **No key** for public repos; in Actions it uses `GITHUB_TOKEN` | `ci_failure_rate`, `baseline_ci_failure_rate`, `new_issues_per_day`, `baseline_new_issues_per_day`, `reverts`, … | `GITHUB_TOKEN` (optional), `GITHUB_REPOSITORY` |
+| `npm-downloads` | Public package downloads per complete UTC day; partial days excluded | `after`, `baseline`, `after_total`, `baseline_total` | None |
 | `manual` | A checklist (`items:`) a person ticks with `aftercheck done <id> --item <n>` | `done`, `total` | |
+
+For npm releases, use `source: npm-downloads` with `package: aftercheck` (or a scoped name, e.g.
+`@scope/name`), `window: 7d`, and `baseline: 7d`. The default rule is `after >= baseline`. The source
+compares rates over complete UTC calendar days, excluding today's unfinished data and a partial shipping day.
+Windows with no complete day cannot be compared; allow at least one full day on each side. Downloads measure
+registry traffic, not distinct users. Counts can lag behind UTC midnight; retry if the registry has not published
+the requested dates.
 
 | Notifier | What it does | Variables |
 |---|---|---|
@@ -184,7 +192,7 @@ pending, then pass.
 
 `aftercheck sources` prints each source's fields, values and an example. More are on the way, and you
 can help: [good first issues](https://github.com/imssurya/aftercheck/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
-for GA4, Play vitals, Cloudflare, Datadog, Stripe, npm downloads, Slack, Discord, ntfy and more.
+for GA4, Play vitals, Cloudflare, Datadog, Stripe, Slack, Discord, ntfy and more.
 
 ## Agents
 
